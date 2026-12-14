@@ -22,3 +22,4 @@ dan pesanan otomatis lunas begitu aplikasi mengirim notif uang masuk ke webhook.
 | `KV_REST_API_URL` + `KV_REST_API_TOKEN` | Terisi otomatis kalau Upstash Redis disambungkan lewat tab Storage. |
 
 Setelah mengubah env, lakukan Redeploy supaya nilainya terpakai.
+
