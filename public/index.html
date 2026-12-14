@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" defer></script>
 <style>
   :root {
     --paper: #ECEFF3; --sheet: #FFFFFF; --ink: #1A2330; --muted: #5D6977; --line: #D5DBE2;
@@ -122,6 +123,13 @@
   .events .what small { display: block; color: var(--muted); font-size: 14px; }
   .events .amt { font-size: 18px; text-align: right; }
   .empty { color: var(--muted); padding: 8px 0; }
+  .qr { background: #FFFFFF; border-radius: 12px; padding: 14px; margin: 14px 0 6px; max-width: 300px; }
+  .qr img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .qr p { color: #1A2330; font: 500 14px/1.3 var(--body); text-align: center; margin-top: 8px; }
+  .file { position: relative; display: inline-block; }
+  .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .steps { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+  .steps li { margin: 4px 0; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -146,6 +154,7 @@
     <div class="receipt" id="receipt">
       <p class="muted" id="payTo">Transfer tepat</p>
       <p class="fig total" id="total">Rp0</p>
+      <div class="qr" id="qrBox" hidden><img id="qrImg" alt="QRIS untuk pesanan ini"><p id="qrName"></p></div>
       <button class="link copy" id="copy">Salin nominal</button>
       <p class="muted" id="dest"></p>
       <hr class="dash">
@@ -168,6 +177,24 @@
       <dd>Tempel di Pantau Notif: tab Pantau, Pembayaran DANA, Kirim ke webhook.</dd>
       <dd><code id="hookUrl"></code></dd>
       <dd><button class="link" id="copyHook">Salin alamat</button></dd>
+    </div>
+    <div>
+      <dt>QRIS</dt>
+      <dd id="qrisInfo">Memeriksa…</dd>
+      <dd>
+        <span class="file"><button class="link" type="button" id="qrisPick">Ambil kode dari gambar QRIS</button>
+        <input type="file" accept="image/*" id="qrisFile" aria-label="Pilih gambar QRIS"></span>
+      </dd>
+      <dd id="qrisResult" hidden>
+        <span id="qrisMsg"></span>
+        <code id="qrisCode"></code>
+        <button class="link" id="copyQris">Salin kode</button>
+        <ol class="steps">
+          <li>Buka project di Vercel, lalu Settings, Environment Variables.</li>
+          <li>Name: <b>QRIS_STATIC</b>, Value: tempel kode tadi. Save.</li>
+          <li>Buka Deployments, pilih yang teratas, lalu Redeploy.</li>
+        </ol>
+      </dd>
     </div>
     <div><dt>Kunci rahasia</dt><dd id="secretInfo">Memeriksa…</dd></div>
     <div><dt>Penyimpanan pesanan</dt><dd id="storeInfo">Memeriksa…</dd></div>
@@ -263,13 +290,26 @@ function showOrder(o) {
   $("#total2").textContent = rp(o.total);
   $("#oid").textContent = o.id;
   const num = config.danaNumber;
-  $("#dest").textContent = o.status === "paid" ? "Pembayaran diterima lewat DANA." : num
+  const useQr = Boolean(o.qris) && o.status === "pending";
+  $("#qrBox").hidden = !useQr;
+  if (useQr && !window.qrcode) $("#qrName").textContent = "Memuat QR\u2026";
+  if (useQr && $("#qrImg").dataset.for !== o.id && window.qrcode) {
+    const q = qrcode(0, "M");
+    q.addData(o.qris);
+    q.make();
+    $("#qrImg").src = q.createDataURL(8, 4);
+    $("#qrImg").dataset.for = o.id;
+    $("#qrName").textContent = o.merchant ? "QRIS " + o.merchant : "QRIS";
+  }
+  $("#dest").textContent = o.status === "paid" ? "Pembayaran diterima." : useQr
+    ? "Scan dengan DANA, GoPay, OVO, ShopeePay, atau m-banking. Nominal sudah terisi, termasuk kode unik. Tekan lama gambar QR untuk menyimpannya."
+    : num
     ? `ke DANA ${num}${config.danaName ? " atas nama " + config.danaName : ""}. Nominal harus sama persis, termasuk kode unik.`
     : "ke DANA di HP yang menjalankan Pantau Notif. Nominal harus sama persis, termasuk kode unik.";
 
   const st = $("#status");
   st.className = "status " + (o.status === "pending" ? "waiting" : o.status);
-  $("#payTo").textContent = o.status === "paid" ? "Sudah dibayar" : "Transfer tepat";
+  $("#payTo").textContent = o.status === "paid" ? "Sudah dibayar" : useQr ? "Bayar lewat QRIS" : "Transfer tepat";
   $("#copy").hidden = o.status !== "pending";
   $("#simulate").hidden = !(o.status === "pending" && config.simulateAllowed);
 
@@ -342,11 +382,85 @@ async function refresh() {
     si.textContent = config.persistent
       ? "Upstash Redis. Pesanan aman walau server berganti."
       : "Sementara di memori server. Pesanan bisa hilang atau tidak ketemu; sambungkan Upstash Redis di Vercel supaya andal.";
+    const qi = $("#qrisInfo");
+    qi.className = config.qrisError ? "warn" : "";
+    qi.textContent = config.qrisEnabled
+      ? `Aktif atas nama ${config.qrisMerchant || "merchant"}. Setiap pesanan memakai QRIS-mu dengan nominal yang sudah terisi. Notif pembayarannya muncul di aplikasi penerbit QRIS itu; pastikan aplikasi itu yang dipantau Pantau Notif.`
+      : config.qrisError
+        ? "QRIS_STATIC di Vercel tidak valid: " + config.qrisError
+        : "Belum diatur. Tanpa QRIS, pembeli transfer manual ke nomor DANA.";
+    $("#qrisPick").textContent = config.qrisEnabled ? "Ganti QRIS dari gambar" : "Ambil kode dari gambar QRIS";
     drawEvents(d.events || []);
     if (orderId && d.order) showOrder(d.order);
     else if (orderId && !d.order && !order) { orderId = ""; store.set(""); }
   } catch { /* jaringan putus sebentar: coba lagi di putaran berikut */ }
 }
+// --- baca kode QRIS dari gambar (di browser, gambar tidak diunggah ke mana pun)
+function crc16(str) {
+  let crc = 0xffff;
+  for (const b of new TextEncoder().encode(str)) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, "0");
+}
+function checkQris(s) {
+  if (!s.startsWith("000201")) return { ok: false, error: "Ini bukan QRIS. Pilih gambar QRIS yang ada logo QRIS-nya." };
+  if (!/6304[0-9A-Fa-f]{4}$/.test(s) || crc16(s.slice(0, -4)) !== s.slice(-4).toUpperCase())
+    return { ok: false, error: "Kode terbaca tapi tidak utuh. Coba gambar yang lebih jelas." };
+  let i = 0, merchant = "";
+  while (i < s.length) {
+    const t = s.slice(i, i + 2), n = Number(s.slice(i + 2, i + 4));
+    if (t === "59") merchant = s.slice(i + 4, i + 4 + n);
+    i += 4 + n;
+  }
+  return { ok: true, merchant };
+}
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    if (document.querySelector(`script[src="${src}"]`) && window.jsQR) return ok();
+    const el = document.createElement("script");
+    el.src = src; el.onload = ok; el.onerror = () => fail(new Error("Gagal memuat pembaca QR. Cek koneksi."));
+    document.head.appendChild(el);
+  });
+}
+$("#qrisFile").addEventListener("change", async (ev) => {
+  const f = ev.target.files[0];
+  ev.target.value = "";
+  if (!f) return;
+  $("#qrisResult").hidden = false;
+  $("#qrisCode").hidden = true; $("#copyQris").hidden = true; document.querySelector(".steps").hidden = true;
+  const msg = $("#qrisMsg");
+  msg.className = "";
+  msg.textContent = "Membaca gambar…";
+  try {
+    await loadScript("https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js");
+    const decode = window.jsQR.default || window.jsQR;
+    const img = await createImageBitmap(f);
+    let found = null;
+    for (const max of [1600, 1000, 700, 2400]) {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const r = decode(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: "attemptBoth" });
+      if (r && r.data) { found = r.data.trim(); break; }
+    }
+    if (!found) throw new Error("QR tidak terbaca. Pakai screenshot QRIS dari aplikasinya, atau foto lebih dekat dan terang.");
+    const c = checkQris(found);
+    if (!c.ok) throw new Error(c.error);
+    msg.className = "ok";
+    msg.textContent = `QRIS atas nama ${c.merchant || "merchant"} terbaca. Simpan kodenya di Vercel:`;
+    $("#qrisCode").textContent = found;
+    $("#qrisCode").hidden = false; $("#copyQris").hidden = false; document.querySelector(".steps").hidden = false;
+  } catch (e) {
+    msg.className = "warn";
+    msg.textContent = e.message;
+  }
+});
+$("#copyQris").addEventListener("click", () => copy($("#qrisCode").textContent, $("#copyQris"), "Salin kode"));
+
 $("#hookUrl").textContent = location.origin + "/api/payment/webhook";
 refresh();
 setInterval(refresh, 2000);

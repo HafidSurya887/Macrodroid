@@ -1,5 +1,6 @@
 // POST /api/order  { amount: 50000 }  -> pesanan dengan nominal unik, mis. Rp50.037
 import { ORDER_TTL, set, saveOrder, addOrderToList } from "../lib/store.js";
+import { fromEnv, withAmount } from "../lib/qris.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -33,6 +34,11 @@ export async function POST(request) {
         createdAt: now,
         expiresAt: now + ORDER_TTL * 1000,
       };
+      const q = fromEnv();
+      if (q?.raw) {
+        order.qris = withAmount(q.raw, total); // QRIS milikmu dengan nominal pesanan ini
+        order.merchant = q.merchant;
+      }
       await saveOrder(order);
       await addOrderToList(id);
       return json({ order });
