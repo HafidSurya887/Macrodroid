@@ -4,8 +4,9 @@
 // 2. Anti dobel: setiap "id" hanya diproses sekali (aplikasi bisa mengirim ulang kalau koneksi putus).
 // 3. Cocokkan "amount" dengan pesanan yang menunggu (nominal unik), lalu tandai lunas.
 // Selalu jawab 2xx untuk kiriman sah, supaya aplikasi tidak terus mencoba ulang.
+// Perintah Redis digabung: maksimal 3 permintaan ke Upstash per kiriman.
 import { createHmac, createHash, timingSafeEqual } from "node:crypto";
-import { get, set, del, getOrder, saveOrder, logEvent } from "../../lib/store.js";
+import { run, parseOrder, setOrderCmd, logEventCmds } from "../../lib/store.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -37,7 +38,7 @@ export async function POST(request) {
     const sig = request.headers.get("x-signature") || "";
     const expected = "sha256=" + createHmac("sha256", secret).update(raw).digest("hex");
     if (!same(given, secret) && !same(sig, expected)) {
-      await logEvent({ at: now, result: "rejected", note: "Kunci rahasia salah atau tidak dikirim." });
+      await run(logEventCmds({ at: now, result: "rejected" }));
       return json({ ok: false, error: "unauthorized" }, 401);
     }
   }
@@ -63,29 +64,41 @@ export async function POST(request) {
     delayMs: sentAt > 0 ? Math.max(0, now - sentAt) : null,
   };
 
-  if (!(await set(`seen:${id}`, "1", { nx: true, ex: 7 * 24 * 3600 }))) {
-    return json({ ok: true, duplicate: true });
-  }
+  // 1) anti dobel + cari pesanan dengan nominal ini (satu permintaan)
+  const [fresh, orderId] = await run([
+    ["SET", `seen:${id}`, "1", "EX", 7 * 24 * 3600, "NX"],
+    ["GET", `amt:${amount || 0}`],
+  ]);
+  if (fresh !== "OK") return json({ ok: true, duplicate: true });
 
   if (!amount) {
-    await logEvent({ ...base, result: "no-amount" });
+    await run(logEventCmds({ ...base, result: "no-amount" }));
     return json({ ok: true, matched: false, reason: "no amount" });
   }
 
-  const orderId = await get(`amt:${amount}`);
-  const order = orderId ? await getOrder(orderId) : null;
+  // 2) baca pesanan + pesanan terbaru yang ditunggu HP kasir
+  const [orderRaw, latestRaw] = orderId
+    ? await run([["GET", `order:${orderId}`], ["GET", "pending:latest"]])
+    : [null, null];
+  const order = parseOrder(orderRaw);
+
   if (!order || order.status !== "pending") {
-    await logEvent({ ...base, result: order ? order.status : "unmatched", order: order?.id });
+    await run(logEventCmds({ ...base, result: order ? order.status : "unmatched", order: order?.id }));
     return json({ ok: true, matched: false });
   }
 
+  // 3) tandai lunas + bersihkan + catat (satu permintaan)
   order.status = "paid";
   order.paidAt = now;
   order.paymentText = base.text;
   order.delayMs = base.delayMs;
   order.simulated = simulated;
-  await saveOrder(order);
-  await del(`amt:${amount}`);
-  await logEvent({ ...base, result: "paid", order: order.id });
+  const cmds = [setOrderCmd(order), ["DEL", `amt:${amount}`], ...logEventCmds({ ...base, result: "paid", order: order.id })];
+  try {
+    if (latestRaw && JSON.parse(latestRaw).id === order.id) cmds.push(["DEL", "pending:latest"]);
+  } catch {
+    /* abaikan */
+  }
+  await run(cmds);
   return json({ ok: true, matched: true, order: order.id });
 }

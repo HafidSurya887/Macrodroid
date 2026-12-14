@@ -1,5 +1,5 @@
 // POST /api/order  { amount: 50000 }  -> pesanan dengan nominal unik, mis. Rp50.037
-import { ORDER_TTL, set, saveOrder, addOrderToList } from "../lib/store.js";
+import { ORDER_TTL, run, setOrderCmd } from "../lib/store.js";
 import { fromEnv, withAmount } from "../lib/qris.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -23,26 +23,20 @@ export async function POST(request) {
   for (let i = 0; i < 40; i++) {
     const code = 1 + Math.floor(Math.random() * 499);
     const total = base + code;
-    if (await set(`amt:${total}`, id, { nx: true, ex: ORDER_TTL })) {
-      const now = Date.now();
-      const order = {
-        id,
-        base,
-        code,
-        total,
-        status: "pending",
-        createdAt: now,
-        expiresAt: now + ORDER_TTL * 1000,
-      };
-      const q = fromEnv();
-      if (q?.raw) {
-        order.qris = withAmount(q.raw, total); // QRIS milikmu dengan nominal pesanan ini
-        order.merchant = q.merchant;
-      }
-      await saveOrder(order);
-      await addOrderToList(id);
-      return json({ order });
+    const [ok] = await run([["SET", `amt:${total}`, id, "EX", ORDER_TTL, "NX"]]);
+    if (ok !== "OK") continue;
+
+    const now = Date.now();
+    const order = { id, base, code, total, status: "pending", createdAt: now, expiresAt: now + ORDER_TTL * 1000 };
+    const q = fromEnv();
+    if (q?.raw) {
+      order.qris = withAmount(q.raw, total); // QRIS milikmu dengan nominal pesanan ini
+      order.merchant = q.merchant;
     }
+    // pending:latest dibaca HP kasir (mode "nyalakan layar saat ada pesanan").
+    const latest = JSON.stringify({ id, total, expiresAt: order.expiresAt });
+    await run([setOrderCmd(order), ["SET", "pending:latest", latest, "EX", ORDER_TTL]]);
+    return json({ order });
   }
   return json({ error: "Terlalu banyak pesanan menunggu dengan harga ini. Coba harga lain." }, 409);
 }

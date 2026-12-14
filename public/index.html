@@ -244,7 +244,7 @@ $("#make").addEventListener("click", async () => {
     const { order: o } = await api("/api/order", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount }),
     });
-    orderId = o.id; store.set(orderId); lastStatus = ""; showOrder(o);
+    orderId = o.id; store.set(orderId); lastStatus = ""; showOrder(o); loop();
   } catch (e) {
     $("#err").textContent = e.message;
   } finally {
@@ -276,7 +276,7 @@ $("#simulate").addEventListener("click", async () => {
       text: `Simulasi: Kamu menerima ${rp(order.total)}`,
     }),
   });
-  refresh();
+  loop();
 });
 
 // --- tampilan pesanan
@@ -462,8 +462,16 @@ $("#qrisFile").addEventListener("change", async (ev) => {
 $("#copyQris").addEventListener("click", () => copy($("#qrisCode").textContent, $("#copyQris"), "Salin kode"));
 
 $("#hookUrl").textContent = location.origin + "/api/payment/webhook";
-refresh();
-setInterval(refresh, 2000);
+// Cek cepat (1,5 dtk) selama ada pesanan menunggu, lambat (6 dtk) kalau tidak, berhenti saat tab tidak dibuka.
+let timer = 0;
+async function loop() {
+  clearTimeout(timer);
+  if (document.visibilityState === "hidden") return;
+  await refresh();
+  timer = setTimeout(loop, order && order.status === "pending" ? 1500 : 6000);
+}
+document.addEventListener("visibilitychange", loop);
+loop();
 </script>
 </body>
 </html>

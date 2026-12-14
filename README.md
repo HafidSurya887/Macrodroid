@@ -8,6 +8,7 @@ dan pesanan otomatis lunas begitu aplikasi mengirim notif uang masuk ke webhook.
 - `api/order.js`: POST, membuat pesanan (harga + kode unik 1 sampai 499)
 - `api/state.js`: GET, status pesanan dan log kiriman (dipanggil halaman tiap 2 detik)
 - `api/payment/webhook.js`: POST, menerima kiriman dari aplikasi
+- `api/pending.js`: GET, pesanan terbaru yang menunggu (dibaca HP kasir untuk menyalakan layar)
 - `lib/qris.js`: mengubah QRIS statis jadi QRIS bernominal (tag 54 + CRC baru)
 - `lib/store.js`: penyimpanan di Upstash Redis, atau memori sementara
 

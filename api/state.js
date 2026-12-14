@@ -1,16 +1,18 @@
-// GET /api/state?order=ID  -> status pesanan + log kiriman + info pengaturan (dipanggil halaman tiap 2 detik)
-import { persistent, getOrder, recentOrders, events } from "../lib/store.js";
+// GET /api/state?order=ID  -> status pesanan + log kiriman + info pengaturan (dipanggil halaman)
+import { persistent, run, parseOrder, EVENTS_KEEP } from "../lib/store.js";
 import { fromEnv } from "../lib/qris.js";
 
 export async function GET(request) {
-  const url = new URL(request.url);
-  const id = url.searchParams.get("order");
+  const id = new URL(request.url).searchParams.get("order");
+  const cmds = [["LRANGE", "events", 0, Math.min(20, EVENTS_KEEP) - 1]];
+  if (id) cmds.push(["GET", `order:${id}`]);
+  const [events, orderRaw] = await run(cmds); // satu permintaan ke Upstash
+
   const secret = process.env.WEBHOOK_SECRET || "";
   const q = fromEnv();
   const data = {
-    order: id ? await getOrder(id) : null,
-    orders: await recentOrders(8),
-    events: await events(20),
+    order: id ? parseOrder(orderRaw) : null,
+    events: (events || []).map((s) => JSON.parse(s)),
     config: {
       persistent,
       secretEnabled: Boolean(secret),
