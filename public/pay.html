@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pembayaran</title>
+<meta name="theme-color" content="#ECEFF3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12171D" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" defer></script>
+<style>
+  :root {
+    --paper: #ECEFF3; --sheet: #FFFFFF; --ink: #1A2330; --muted: #5D6977; --line: #D5DBE2;
+    --money: #0F7A4A; --bad: #B3261E; --warn: #9A5B00; --on-money: #FFFFFF;
+    --body: "Barlow", system-ui, sans-serif; --fig: "Barlow Condensed", "Arial Narrow", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #12171D; --sheet: #1C232C; --ink: #E7ECF1; --muted: #95A1AE; --line: #2B3440;
+      --money: #3CBF83; --bad: #F07167; --warn: #E0A33A; --on-money: #0C1F17; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.5 var(--body); }
+  main { max-width: 440px; margin: 0 auto; padding: 28px 20px 56px; }
+  .muted { color: var(--muted); }
+  .fig { font-family: var(--fig); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .receipt {
+    --z: 8px; position: relative; background: var(--sheet); padding: calc(var(--z) + 22px) 22px;
+    -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(2 * var(--z)) 51% repeat-x,
+                  conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(2 * var(--z)) 51% repeat-x;
+            mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(2 * var(--z)) 51% repeat-x,
+                  conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(2 * var(--z)) 51% repeat-x;
+  }
+  .shop { font-weight: 600; font-size: 20px; margin: 0; }
+  .total { font-size: 54px; line-height: 1; margin: 18px 0 4px; }
+  .qr { background: #FFFFFF; border-radius: 12px; padding: 14px; margin: 16px 0 6px; max-width: 300px; }
+  .qr img { display: block; width: 100%; image-rendering: pixelated; }
+  .qr p { color: #1A2330; font: 500 14px var(--body); text-align: center; margin: 8px 0 0; }
+  .dash { height: 2px; border: 0; margin: 18px 0 12px; background: repeating-linear-gradient(90deg, var(--line) 0 7px, transparent 7px 12px); }
+  .line { display: flex; justify-content: space-between; padding: 4px 0; }
+  .status { display: flex; align-items: center; gap: 10px; font-weight: 500; margin: 4px 0 0; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+  .paid .dot { background: var(--money); } .expired .dot { background: var(--bad); }
+  .waiting .dot { animation: pulse 1.6s ease-in-out infinite; } @keyframes pulse { 50% { opacity: .25; } }
+  .stamp { position: absolute; right: 22px; bottom: 54px; transform: rotate(-9deg); border: 3px solid var(--money);
+    color: var(--money); border-radius: 8px; padding: 2px 14px; font: 700 34px/1.1 var(--fig); letter-spacing: .08em;
+    animation: stamp .35s cubic-bezier(.2,1.6,.4,1) both; }
+  @keyframes stamp { from { transform: rotate(-9deg) scale(1.6); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .stamp, .waiting .dot { animation: none; } }
+  .link { background: none; border: 0; padding: 10px 0; font: 500 16px var(--body); color: var(--money); cursor: pointer;
+    text-decoration: underline; text-underline-offset: 3px; }
+  .link.muted { color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="receipt" id="receipt">
+    <p class="muted" id="site">Memuat tagihan…</p>
+    <p class="shop" id="desc"></p>
+    <p class="fig total" id="total"></p>
+    <div class="qr" id="qrBox" hidden><img id="qrImg" alt="QRIS untuk tagihan ini"><p id="qrName"></p></div>
+    <p class="muted" id="howto"></p>
+    <hr class="dash">
+    <div class="line"><span>Harga</span><span class="fig" id="base"></span></div>
+    <div class="line"><span>Kode unik</span><span class="fig" id="code"></span></div>
+    <hr class="dash">
+    <p class="status waiting" id="status"><span class="dot"></span><span id="statusText">Menunggu pembayaran</span></p>
+    <p class="muted" id="note"></p>
+  </div>
+  <button class="link" id="back" hidden>Kembali ke toko</button>
+  <button class="link muted" id="simulate" hidden>Simulasikan pembayaran tanpa transfer</button>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const rp = (n) => "Rp" + Number(n || 0).toLocaleString("id-ID");
+const hm = (t) => new Date(t).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
+const id = new URLSearchParams(location.search).get("id") || "";
+let order = null, config = {}, redirecting = false, timer = 0;
+
+function render() {
+  if (!order) return;
+  $("#site").textContent = order.site ? "Pembayaran untuk " + order.site : "Pembayaran";
+  $("#desc").textContent = order.description || "Pesanan " + (order.ref || order.id);
+  $("#total").textContent = rp(order.total);
+  $("#base").textContent = rp(order.base);
+  $("#code").textContent = rp(order.code);
+  const pending = order.status === "pending";
+  const useQr = pending && order.qris;
+  $("#qrBox").hidden = !useQr;
+  if (useQr && window.qrcode && $("#qrImg").dataset.for !== order.id) {
+    const q = qrcode(0, "M"); q.addData(order.qris); q.make();
+    $("#qrImg").src = q.createDataURL(8, 4);
+    $("#qrImg").dataset.for = order.id;
+    $("#qrName").textContent = order.merchant ? "QRIS " + order.merchant : "QRIS";
+  }
+  $("#howto").textContent = order.status === "paid" ? "Pembayaran diterima."
+    : useQr ? "Scan dengan DANA, GoPay, OVO, ShopeePay, atau m-banking. Nominal sudah terisi, termasuk kode unik."
+    : pending ? "Transfer tepat " + rp(order.total) + ", termasuk kode unik." : "";
+  const st = $("#status");
+  st.className = "status " + (pending ? "waiting" : order.status);
+  $("#simulate").hidden = !(pending && config.simulateAllowed);
+  if (order.status === "paid") {
+    $("#statusText").textContent = "Lunas pukul " + hm(order.paidAt);
+    if (!$(".stamp")) { const s = document.createElement("div"); s.className = "stamp"; s.textContent = "LUNAS"; $("#receipt").appendChild(s); }
+    if (order.returnUrl) {
+      $("#back").hidden = false;
+      $("#note").textContent = "Kembali ke toko dalam 3 detik…";
+      if (!redirecting) { redirecting = true; setTimeout(() => (location.href = order.returnUrl), 3000); }
+    }
+  } else if (order.status === "expired") {
+    $("#statusText").textContent = "Kedaluwarsa";
+    $("#note").textContent = "Batas waktu bayar sudah lewat. Ulangi pemesanan dari toko.";
+    if (order.returnUrl) $("#back").hidden = false;
+  } else {
+    const left = Math.max(0, order.expiresAt - Date.now());
+    $("#note").textContent = `Sisa waktu ${Math.floor(left / 60000)}.${String(Math.floor((left % 60000) / 1000)).padStart(2, "0")}`;
+  }
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  if (!id) { $("#site").textContent = "Tagihan tidak ditemukan."; return; }
+  try {
+    const r = await fetch("/api/state?order=" + encodeURIComponent(id), { cache: "no-store" });
+    const d = await r.json();
+    config = d.config || {};
+    if (!d.order) { $("#site").textContent = "Tagihan tidak ditemukan atau sudah dihapus."; return; }
+    order = d.order;
+    render();
+  } catch { /* coba lagi */ }
+  if (!order || order.status === "pending") timer = setTimeout(refresh, document.visibilityState === "hidden" ? 8000 : 1500);
+}
+setInterval(() => order && order.status === "pending" && render(), 1000);
+document.addEventListener("visibilitychange", refresh);
+$("#back").addEventListener("click", () => order?.returnUrl && (location.href = order.returnUrl));
+$("#simulate").addEventListener("click", async () => {
+  await fetch("/api/payment/webhook", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Simulate": "1" },
+    body: JSON.stringify({ id: "sim-" + Date.now(), amount: order.total, received_at: Date.now(), text: "Simulasi: Kamu menerima " + rp(order.total) }),
+  });
+  refresh();
+});
+refresh();
+</script>
+</body>
+</html>

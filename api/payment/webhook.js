@@ -7,6 +7,7 @@
 // Perintah Redis digabung: maksimal 3 permintaan ke Upstash per kiriman.
 import { createHmac, createHash, timingSafeEqual } from "node:crypto";
 import { run, parseOrder, setOrderCmd, logEventCmds } from "../../lib/store.js";
+import { notifyPaid } from "../../lib/hub.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -93,12 +94,19 @@ export async function POST(request) {
   order.paymentText = base.text;
   order.delayMs = base.delayMs;
   order.simulated = simulated;
-  const cmds = [setOrderCmd(order), ["DEL", `amt:${amount}`], ...logEventCmds({ ...base, result: "paid", order: order.id })];
+  const cmds = [
+    setOrderCmd(order),
+    ["DEL", `amt:${amount}`],
+    ["HDEL", "pending", order.id],
+    ...logEventCmds({ ...base, result: "paid", order: order.id }),
+  ];
   try {
     if (latestRaw && JSON.parse(latestRaw).id === order.id) cmds.push(["DEL", "pending:latest"]);
   } catch {
     /* abaikan */
   }
   await run(cmds);
+  // Pesanan dari web lain (lewat pusat pembayaran): kabari web itu bahwa pesanannya lunas.
+  if (order.callbackUrl) await notifyPaid(order);
   return json({ ok: true, matched: true, order: order.id });
 }

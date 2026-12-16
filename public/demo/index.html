@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pidz Proxy (demo)</title>
+<meta name="theme-color" content="#E9EBF7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151833" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #E9EBF7; --card: #FFFFFF; --ink: #151833; --muted: #5A5F80; --line: #D3D6EA;
+    --blue: #2846D6; --on-blue: #FFFFFF; --ok: #127A4C; --wait: #9A5B00; --tag: #FFF3C4; --tag-ink: #5C4300;
+    --font: "Chivo", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151833; --card: #1E2246; --ink: #ECEEFA; --muted: #A2A7C8; --line: #30356A;
+      --blue: #8EA2FF; --on-blue: #10132B; --ok: #4CD49A; --wait: #E8AE4C; --tag: #3A3110; --tag-ink: #F3DC8A; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.5 var(--font); }
+  main { max-width: 520px; margin: 0 auto; padding: 20px 20px 64px; }
+  .tag { background: var(--tag); color: var(--tag-ink); border-radius: 10px; padding: 10px 14px; font-size: 15px; margin: 0 0 24px; }
+  h1 { font-size: 40px; line-height: 1; font-weight: 800; letter-spacing: -.02em; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 24px; }
+  .plans { display: grid; gap: 10px; }
+  .plan { display: grid; grid-template-columns: 88px 1fr auto; align-items: center; gap: 14px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 14px; padding: 14px 14px 14px 16px; }
+  .days { font-size: 44px; font-weight: 800; line-height: .9; font-variant-numeric: tabular-nums; }
+  .days small { display: block; font-size: 14px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+  .price { font-weight: 600; font-size: 19px; }
+  .price small { display: block; color: var(--muted); font-weight: 400; font-size: 14px; }
+  button { font: 600 16px var(--font); border: 0; border-radius: 10px; cursor: pointer; min-height: 44px; padding: 0 18px; }
+  .buy { background: var(--blue); color: var(--on-blue); }
+  .buy:disabled { opacity: .5; cursor: wait; }
+  button:focus-visible, a:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .err { color: #C0362C; margin: 12px 0 0; }
+  .order { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin: 0 0 28px; }
+  .order h2 { font-size: 24px; margin: 0 0 4px; font-weight: 800; }
+  .state { font-weight: 600; margin: 0 0 14px; }
+  .state.wait { color: var(--wait); } .state.ok { color: var(--ok); }
+  .acc { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 12px 0; padding: 14px; border-radius: 10px;
+    background: var(--bg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .acc dt { color: var(--muted); } .acc dd { margin: 0; font-weight: 600; }
+  .note { color: var(--muted); font-size: 15px; margin: 0; }
+  ol.flow { list-style: none; counter-reset: s; padding: 0; margin: 14px 0 0; }
+  ol.flow li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 7px 0; color: var(--muted); }
+  ol.flow li::before { content: counter(s); width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--line);
+    display: grid; place-items: center; font-size: 13px; font-weight: 600; }
+  ol.flow li.done { color: var(--ink); }
+  ol.flow li.done::before { content: "✓"; background: var(--ok); border-color: var(--ok); color: var(--card); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  .ghost { background: transparent; color: var(--blue); border: 1.5px solid var(--line); }
+  footer { margin-top: 36px; color: var(--muted); font-size: 15px; }
+  footer a { color: var(--blue); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p class="tag">Toko contoh untuk simulasi pusat pembayaran. Tidak ada proxy sungguhan yang dijual di sini.</p>
+
+  <section id="orderBox" class="order" hidden aria-live="polite">
+    <h2 id="oName"></h2>
+    <p class="state wait" id="oState"></p>
+    <dl class="acc" id="acc" hidden>
+      <dt>Host</dt><dd id="aHost"></dd>
+      <dt>Port</dt><dd id="aPort"></dd>
+      <dt>User</dt><dd id="aUser"></dd>
+      <dt>Password</dt><dd id="aPass"></dd>
+      <dt>Aktif s/d</dt><dd id="aUntil"></dd>
+    </dl>
+    <p class="note" id="accNote" hidden>Akun di atas cuma contoh buatan, tidak bisa dipakai.</p>
+    <ol class="flow" id="flow">
+      <li>Pesanan dibuat di toko</li>
+      <li>Toko minta tagihan ke pusat pembayaran</li>
+      <li>Pembeli membayar, HP kasir menangkap notif DANA</li>
+      <li>Pusat mengirim kabar lunas ke toko, proxy aktif</li>
+    </ol>
+    <div class="row">
+      <button class="buy" id="payAgain" hidden>Lanjutkan pembayaran</button>
+      <button class="ghost" id="newOrder">Beli lagi</button>
+    </div>
+  </section>
+
+  <section id="shop">
+    <h1>Pidz Proxy</h1>
+    <p class="lead">Pilih paket. Pembayaran diurus pusat pembayaran, bukan oleh toko ini.</p>
+    <div class="plans" id="plans"></div>
+    <p class="err" id="err" role="alert" hidden></p>
+  </section>
+
+  <footer>Ini web terpisah dalam simulasi. Pusat pembayarannya ada di <a href="/">halaman utama</a>.</footer>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const rp = (n) => "Rp" + Number(n || 0).toLocaleString("id-ID");
+const PLANS = [
+  { id: "p1", days: 1, price: 5000, note: "Coba dulu" },
+  { id: "p7", days: 7, price: 25000, note: "Rp3.571 per hari" },
+  { id: "p30", days: 30, price: 75000, note: "Rp2.500 per hari" },
+];
+let ref = new URLSearchParams(location.search).get("ref") || "";
+let current = null, timer = 0;
+
+$("#plans").innerHTML = PLANS.map((p) => `
+  <div class="plan">
+    <div class="days">${p.days}<small>hari</small></div>
+    <div class="price">${rp(p.price)}<small>${p.note}</small></div>
+    <button class="buy" data-id="${p.id}">Beli</button>
+  </div>`).join("");
+
+$("#plans").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-id]");
+  if (!b) return;
+  document.querySelectorAll(".buy").forEach((x) => (x.disabled = true));
+  $("#err").hidden = true;
+  try {
+    const r = await fetch("/api/demo/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ product: b.dataset.id }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Gagal membuat pesanan.");
+    location.href = d.payUrl; // pindah ke halaman bayar milik pusat
+  } catch (err) {
+    $("#err").textContent = err.message;
+    $("#err").hidden = false;
+    document.querySelectorAll(".buy").forEach((x) => (x.disabled = false));
+  }
+});
+
+function show(o) {
+  current = o;
+  $("#orderBox").hidden = false;
+  $("#oName").textContent = `${o.name} · ${rp(o.total)}`;
+  const active = o.status === "aktif";
+  const st = $("#oState");
+  st.className = "state " + (active ? "ok" : "wait");
+  st.textContent = active ? "Lunas, proxy aktif" : "Menunggu kabar dari pusat pembayaran…";
+  $("#acc").hidden = $("#accNote").hidden = !active;
+  $("#payAgain").hidden = active;
+  if (active) {
+    const a = o.account;
+    $("#aHost").textContent = a.host; $("#aPort").textContent = a.port;
+    $("#aUser").textContent = a.user; $("#aPass").textContent = a.pass;
+    $("#aUntil").textContent = new Date(a.until).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+  }
+  const steps = document.querySelectorAll("#flow li");
+  steps.forEach((li, i) => li.classList.toggle("done", i < 2 || active));
+}
+
+async function poll() {
+  clearTimeout(timer);
+  if (!ref) return;
+  try {
+    const r = await fetch("/api/demo/order?ref=" + encodeURIComponent(ref), { cache: "no-store" });
+    const d = await r.json();
+    if (d.order) show(d.order);
+  } catch {}
+  if (!current || current.status !== "aktif") timer = setTimeout(poll, 2000);
+}
+$("#payAgain").addEventListener("click", () => current && (location.href = "/pay.html?id=" + current.billId));
+$("#newOrder").addEventListener("click", () => { history.replaceState(null, "", "/demo/"); ref = ""; current = null; $("#orderBox").hidden = true; document.querySelectorAll(".buy").forEach((x) => (x.disabled = false)); $("#shop").scrollIntoView({ behavior: "smooth" }); });
+poll();
+</script>
+</body>
+</html>

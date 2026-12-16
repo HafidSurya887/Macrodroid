@@ -131,6 +131,7 @@
   .steps { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
   .steps li { margin: 4px 0; }
   [hidden] { display: none !important; }
+  a.inline { color: var(--money); text-underline-offset: 3px; }
 </style>
 </head>
 <body>
@@ -196,9 +197,13 @@
         </ol>
       </dd>
     </div>
+    <div><dt>Batas waktu bayar</dt><dd id="ttlInfo">Memeriksa…</dd></div>
     <div><dt>Kunci rahasia</dt><dd id="secretInfo">Memeriksa…</dd></div>
     <div><dt>Penyimpanan pesanan</dt><dd id="storeInfo">Memeriksa…</dd></div>
   </dl>
+
+  <h2>Web lain</h2>
+  <p class="muted">Web lain milikmu (mis. toko proxy) bisa memakai halaman ini sebagai pusat pembayaran: minta tagihan lewat API, lalu menerima kabar saat lunas. Coba alurnya di <a class="inline" href="/demo/">toko contoh Pidz Proxy</a>.</p>
 
   <h2>Kiriman dari aplikasi</h2>
   <ul class="events" id="events"></ul>
@@ -326,7 +331,7 @@ function showOrder(o) {
     $("#receipt .stamp")?.remove();
     if (o.status === "expired") {
       $("#statusText").textContent = "Kedaluwarsa";
-      $("#statusNote").textContent = "Lewat 30 menit tanpa pembayaran. Buat pesanan baru.";
+      $("#statusNote").textContent = "Lewat batas waktu tanpa pembayaran. Buat pesanan baru.";
     } else {
       $("#statusText").textContent = "Menunggu pembayaran";
       tick();
@@ -373,7 +378,8 @@ async function refresh() {
   try {
     const d = await api("/api/state" + (orderId ? "?order=" + encodeURIComponent(orderId) : ""));
     config = d.config;
-    $("#secretInfo").innerHTML = "";
+    const st = config.settings || {};
+    $("#ttlInfo").textContent = `${st.orderMinutes || 30} menit per pesanan, kode unik sampai ${st.codeMax || 499}. Diubah dari app Pantau Notif, tab Atur.`;
     $("#secretInfo").textContent = config.secretEnabled
       ? "Aktif. Isi kunci yang sama dengan WEBHOOK_SECRET di aplikasi."
       : "Belum diatur, jadi siapa pun bisa mengirim ke webhook ini. Cukup untuk tes; atur WEBHOOK_SECRET di Vercel sebelum dipakai jualan.";
